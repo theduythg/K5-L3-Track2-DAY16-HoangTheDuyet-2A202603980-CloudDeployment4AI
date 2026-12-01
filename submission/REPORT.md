@@ -122,7 +122,18 @@ $ aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Val
 $ aws ec2 describe-addresses                                                                  # (rỗng)
 ```
 
-Quét thêm `us-east-1` (region mặc định của `lab.sh` nếu quên đặt `AWS_REGION`): không có stack, cluster, ECR repo, log group hay parameter nào của lab. Chỉ có một secret `day16/day16-2a202603980/llm-api-key/gemini` tạo từ lần thử đầu trước khi chọn `ap-southeast-1`, và secret này đã ở trạng thái chờ xóa (`DeletedDate: 2026-11-30T17:32:39+07:00`).
+**Thu hồi secret dứt điểm.** `delete-secret` mặc định chỉ lên lịch xóa sau 30 ngày, trong thời gian đó secret vẫn còn và khôi phục được. Để thu hồi hẳn, xóa vĩnh viễn ngay cả secret của lab lẫn một secret cùng tên còn sót ở `us-east-1` (tạo ở lần thử đầu, trước khi chọn `ap-southeast-1`; `us-east-1` là region mặc định của `lab.sh` khi chưa đặt `AWS_REGION`):
+
+```text
+$ aws secretsmanager delete-secret --region ap-southeast-1 --secret-id day16/day16-2a202603980/llm-api-key/gemini --force-delete-without-recovery
+{ "Name": "day16/day16-2a202603980/llm-api-key/gemini", "DeletionDate": "2026-12-01T23:14:29.009000+07:00", ... }
+$ aws secretsmanager delete-secret --region us-east-1 --secret-id day16/day16-2a202603980/llm-api-key/gemini --force-delete-without-recovery
+{ "Name": "day16/day16-2a202603980/llm-api-key/gemini", "DeletionDate": "2026-12-01T23:14:30.798000+07:00", ... }
+$ aws secretsmanager describe-secret --region ap-southeast-1 --secret-id day16/day16-2a202603980/llm-api-key/gemini
+An error occurred (ResourceNotFoundException) ... Secrets Manager can't find the specified secret.
+```
+
+**Quét toàn bộ 17 region đang bật của account** (`list-secrets --include-planned-deletion`, `cloudformation list-stacks`, `ecr describe-repositories`, `ecs list-clusters`, `logs describe-log-groups --log-group-name-prefix /ecs/day16`, `ssm describe-parameters /day16`): không còn secret, stack, ECR repo, ECS cluster, log group hay parameter nào của lab, kể cả secret đang chờ xóa.
 
 ## Phần tự chọn hoặc lỗi còn gặp
 
