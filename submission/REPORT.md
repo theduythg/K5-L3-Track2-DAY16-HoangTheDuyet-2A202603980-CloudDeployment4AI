@@ -70,6 +70,18 @@ Lệnh: `./aws/lab.sh logs` (CloudWatch Logs, log group `/ecs/day16-2a202603980`
 - **Đường request:** máy học viên (IP `/32` = `STUDENT_CIDR`) → HTTP cổng 8080 → Security Group (chỉ mở TCP 8080 cho đúng IP đó) → public IP của ENI gắn với task Fargate (subnet public trong VPC của lab) → container `app` (uvicorn). Container tạo `request_id`, gọi Gemini qua HTTPS (egress 443 qua Internet Gateway), ghi log `chat_ok` ra CloudWatch, trả JSON về client.
 - **Cách runtime nhận key:** key Gemini nằm trong secret do học viên tự tạo (`./aws/lab.sh create-secret` → `day16/day16-2a202603980/llm-api-key/gemini`). Task definition khai báo `Secrets: LLM_API_KEY ← <ARN secret>`. Khi khởi động task, ECS dùng execution role đọc secret và inject vào biến môi trường `LLM_API_KEY` của container. Key không nằm trong Dockerfile, image, hay Git.
 
+Chi tiết kỹ thuật kiểm chứng từ `aws/infra.yaml` và `app/Dockerfile`:
+
+| Điểm | Ý nghĩa |
+| --- | --- |
+| Task definition chỉ có `ExecutionRoleArn`, **không có `TaskRoleArn`** | Execution role chỉ được ECS agent dùng lúc khởi động (kéo image, đọc secret, ghi log). Code trong container không có credential AWS nào, nên nếu app bị chiếm quyền cũng không gọi được AWS API. |
+| Policy `ReadChatbotKey` có `Resource: !Ref KeyArn` | Runtime chỉ đọc được đúng 1 secret của lab, không đọc được secret khác trong account. |
+| Security Group: ingress TCP 8080 từ `STUDENT_CIDR` (/32), egress chỉ TCP 443 | Người ngoài không gọi được endpoint. Container chỉ ra ngoài được qua HTTPS (tới Gemini, ECR, Secrets Manager, CloudWatch). |
+| Image tham chiếu `RepositoryUri@sha256:...`, ECR `ImageTagMutability: IMMUTABLE` | Tag không bị ghi đè. Task luôn chạy đúng bản build đã kiểm chứng. |
+| Container chạy `USER 10001:10001` | Không chạy bằng root. |
+| Container `HealthCheck` gọi `/healthz`, service có `DeploymentCircuitBreaker` (`Rollback: true`), `MinimumHealthyPercent: 100` | Rolling update chỉ thay task cũ khi task mới đã healthy. Deploy lỗi thì ECS tự quay về revision trước. |
+| Log group `/ecs/day16-2a202603980`, `RetentionInDays: 3`, stream prefix `ecs` | Log `chat_ok` nằm ở stream `ecs/chatbot/<task-id>`. Log tự hết hạn, không tích chi phí. |
+
 ## Dọn tài nguyên
 
 Dọn 2 lần: lần 1 sau khi lấy xong bằng chứng core, lần 2 sau phần L4 (xem mục dưới). Bằng chứng dưới đây là **lần dọn cuối cùng**.
@@ -106,7 +118,11 @@ $ aws secretsmanager describe-secret --secret-id day16/day16-2a202603980/llm-api
 $ aws logs describe-log-groups --log-group-name-prefix /ecs/day16        # (rỗng)
 $ aws ec2 describe-vpcs --filters Name=tag:aws:cloudformation:stack-name,Values=day16-2a202603980   # (rỗng)
 $ aws cloudformation list-stacks --stack-status-filter CREATE_COMPLETE UPDATE_COMPLETE ... # không còn stack day16*
+$ aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/day16   # (rỗng)
+$ aws ec2 describe-addresses                                                                  # (rỗng)
 ```
+
+Quét thêm `us-east-1` (region mặc định của `lab.sh` nếu quên đặt `AWS_REGION`): không có stack, cluster, ECR repo, log group hay parameter nào của lab. Chỉ có một secret `day16/day16-2a202603980/llm-api-key/gemini` tạo từ lần thử đầu trước khi chọn `ap-southeast-1`, và secret này đã ở trạng thái chờ xóa (`DeletedDate: 2026-11-30T17:32:39+07:00`).
 
 ## Phần tự chọn hoặc lỗi còn gặp
 
