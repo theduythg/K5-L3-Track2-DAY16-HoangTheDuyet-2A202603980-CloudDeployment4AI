@@ -23,3 +23,5 @@ terraform.rc
 # Python local artifacts
 .venv/
 __pycache__/
+# tự tạo plan để hiểu và làm bài
+plan.md
